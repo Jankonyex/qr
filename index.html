@@ -1,0 +1,2015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Code Reader — URL, Paste & Drag-and-Drop</title>
+
+    <!-- Load Inter Font from Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        // Configure Tailwind to use Inter as the default sans font
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                },
+            },
+        };
+    </script>
+
+    <!-- Load jsQR library for client-side QR code decoding -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+    <!-- Load ZXing-C++ WebAssembly reader for robust QR decoding (stylized, skewed, dense, inverted, MicroQR) -->
+    <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/iife/reader/index.min.js"></script>
+</head>
+<body class="min-h-screen bg-slate-50 text-slate-900 font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900 flex flex-col">
+
+    <!-- Top Navigation / Header -->
+    <header class="w-full bg-white/80 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-20">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <!-- Inline SVG App Icon -->
+                <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-200 shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 7h3v3H7V7zm7 0h3v3h-3V7zm-7 7h3v3H7v-3zm7 0h1v1h-1v-1zm2 2h1v1h-1v-1zm-2 0h1v1h-1v-1zm2-2h1v1h-1v-1z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-tight">QR Code Reader</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">Decode from URL, clipboard paste, or drag &amp; drop — 100% in your browser</p>
+                </div>
+            </div>
+
+            <!-- Keyboard Shortcut Hint Badge -->
+            <div class="hidden md:flex items-center gap-2 text-xs font-medium text-slate-500 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200/70">
+                <span>Tip: Press</span>
+                <kbd class="px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-md shadow-xs">Ctrl+V</kbd>
+                <span>or</span>
+                <kbd class="px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-md shadow-xs">⌘V</kbd>
+                <span>anywhere</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+
+        <!-- Status / Notification Banner (Hidden by default) -->
+        <div id="statusBanner" class="hidden mb-6 rounded-2xl p-4 border flex items-start gap-3 transition-all duration-200" role="alert" aria-live="polite">
+            <div id="statusIcon" class="shrink-0 mt-0.5"></div>
+            <div class="flex-1 text-sm">
+                <p id="statusTitle" class="font-semibold"></p>
+                <p id="statusMessage" class="mt-0.5 opacity-90"></p>
+            </div>
+            <button id="closeStatusBtn" type="button" class="p-1.5 rounded-lg hover:bg-black/5 transition-colors shrink-0" aria-label="Dismiss notification">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Primary Two-Column Responsive Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Left Column: Input Methods (URL + Drag/Drop/Paste) -->
+            <section class="lg:col-span-6 space-y-6">
+
+                <!-- Card 1: Decode from Image URL -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-3">
+                        <label for="urlInput" class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                            </svg>
+                            Image URL
+                        </label>
+                        <button id="sampleUrlBtn" type="button" class="text-xs font-medium text-indigo-600 hover:text-indigo-700 hover:underline px-2 py-1 rounded-lg transition-colors">
+                            Try sample QR
+                        </button>
+                    </div>
+
+                    <form id="urlForm" class="flex flex-col sm:flex-row gap-2.5">
+                        <input
+                            id="urlInput"
+                            type="url"
+                            placeholder="https://example.com/qr-code.png"
+                            autocomplete="off"
+                            class="flex-1 w-full rounded-xl border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all"
+                        />
+                        <button
+                            id="decodeUrlBtn"
+                            type="submit"
+                            class="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-semibold px-5 py-2.5 shadow-sm shadow-indigo-200 transition-all shrink-0 disabled:opacity-60 disabled:cursor-not-allowed"
+                        >
+                            <span>Decode</span>
+                        </button>
+                    </form>
+                    <p class="mt-2.5 text-xs text-slate-500">
+                        Note: Remote images must allow cross-origin access (CORS). If blocked, copy the image and paste it below.
+                    </p>
+                </div>
+
+                <!-- Card 2: Drag & Drop, File Upload, or Clipboard Paste -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                            </svg>
+                            Upload, Drag &amp; Drop, or Paste Image
+                        </h2>
+                    </div>
+
+                    <!-- Interactive Drop Zone -->
+                    <div
+                        id="dropZone"
+                        tabindex="0"
+                        role="button"
+                        aria-label="Drop QR code image here, click to browse files, or paste from clipboard"
+                        class="group relative w-full rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-400 bg-slate-50/70 hover:bg-indigo-50/40 p-7 sm:p-9 text-center cursor-pointer transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                    >
+                        <input id="fileInput" type="file" accept="image/*" class="hidden" />
+
+                        <div class="mx-auto w-14 h-14 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-center text-indigo-600 group-hover:scale-105 transition-transform duration-200 mb-4">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                            </svg>
+                        </div>
+
+                        <p class="text-sm font-semibold text-slate-800">
+                            Drop a QR image here, or <span class="text-indigo-600 underline decoration-indigo-300 underline-offset-2">browse files</span>
+                        </p>
+                        <p class="mt-1.5 text-xs text-slate-500">
+                            Supports PNG, JPG, WebP, GIF, SVG — or paste directly with Ctrl+V / ⌘V
+                        </p>
+                    </div>
+
+                    <!-- Action Row under Drop Zone -->
+                    <div class="mt-4 flex flex-wrap items-center gap-2.5">
+                        <button
+                            id="pasteBtn"
+                            type="button"
+                            class="flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-700 text-sm font-medium px-4 py-2.5 transition-colors"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+                            </svg>
+                            Paste Image
+                        </button>
+                        <button
+                            id="clearBtn"
+                            type="button"
+                            class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-sm font-medium px-4 py-2.5 transition-colors"
+                        >
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            Reset
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Column: Decoded Output & Image Preview -->
+            <section class="lg:col-span-6 space-y-6">
+
+                <!-- Card 3: Decoded Result Display -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6">
+                    <div class="flex items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-sm font-semibold text-slate-800">Decoded Output</h2>
+                            <span id="resultTypeBadge" class="hidden text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                                Text
+                            </span>
+                        </div>
+                        <span id="charCount" class="hidden text-xs text-slate-400 font-medium">0 chars</span>
+                    </div>
+
+                    <!-- Empty State -->
+                    <div id="emptyResultState" class="rounded-xl border border-slate-200/80 bg-slate-50/70 p-6 text-center">
+                        <div class="mx-auto w-11 h-11 rounded-xl bg-slate-200/60 text-slate-400 flex items-center justify-center mb-3">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                        </div>
+                        <p class="text-sm font-medium text-slate-600">No QR code decoded yet</p>
+                        <p class="text-xs text-slate-400 mt-1">Provide an image URL, drop a file, or paste a screenshot to inspect its contents.</p>
+                    </div>
+
+                    <!-- Active Decoded State -->
+                    <div id="decodedResultState" class="hidden space-y-4">
+                        <div class="relative">
+                            <pre id="decodedText" class="w-full max-h-64 overflow-y-auto rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-sm text-slate-900 font-mono whitespace-pre-wrap break-all leading-relaxed select-all"></pre>
+                        </div>
+
+                        <!-- Result Action Buttons -->
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <button
+                                id="copyResultBtn"
+                                type="button"
+                                class="flex-1 min-w-[130px] inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-sm font-semibold px-4 py-2.5 transition-all"
+                            >
+                                <svg id="copyIcon" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                </svg>
+                                <span id="copyBtnText">Copy Text</span>
+                            </button>
+
+                            <a
+                                id="openLinkBtn"
+                                href="#"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="hidden flex-1 min-w-[130px] inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2.5 transition-all"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                                </svg>
+                                <span>Open Link</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Card 4: Image Preview with QR Detection Box -->
+                <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-sm font-semibold text-slate-800">Image Preview</h2>
+                        <span id="imageMeta" class="text-xs text-slate-400"></span>
+                    </div>
+
+                    <div id="previewContainer" class="relative w-full min-h-[200px] max-h-[360px] rounded-xl border border-slate-200/80 bg-slate-100/70 flex items-center justify-center overflow-hidden p-3">
+                        <!-- Placeholder when no image is loaded -->
+                        <div id="previewPlaceholder" class="text-center py-8 px-4">
+                            <p class="text-xs font-medium text-slate-400">Loaded image &amp; detected QR region will appear here</p>
+                        </div>
+
+                        <!-- Loading Spinner Overlay -->
+                        <div id="loadingOverlay" class="hidden absolute inset-0 bg-white/80 backdrop-blur-xs flex flex-col items-center justify-center z-10">
+                            <div class="w-8 h-8 rounded-full border-4 border-indigo-200 border-t-indigo-600 animate-spin mb-2"></div>
+                            <p id="loadingText" class="text-xs font-medium text-slate-600">Scanning image...</p>
+                        </div>
+
+                        <!-- Responsive Canvas for rendering the image and QR bounding polygon -->
+                        <canvas id="previewCanvas" class="hidden max-w-full max-h-[330px] w-auto h-auto rounded-lg shadow-xs"></canvas>
+                    </div>
+
+                    <!-- Collapsible Scan Diagnostics Panel (helps compare Direct Paste vs MS Paint Paste) -->
+                    <details id="diagnosticsPanel" class="hidden mt-3 rounded-xl border border-slate-200/80 bg-slate-50/80 text-xs text-slate-600">
+                        <summary class="cursor-pointer select-none px-3.5 py-2 font-medium text-slate-600 hover:text-slate-900 flex items-center justify-between">
+                            <span>Scan Diagnostics</span>
+                            <span id="diagnosticsSummary" class="text-[11px] text-slate-400 font-normal">Details</span>
+                        </summary>
+                        <div class="px-3.5 pb-3 pt-1 border-t border-slate-200/70 space-y-2">
+                            <pre id="diagnosticsLog" class="font-mono text-[11px] leading-relaxed text-slate-700 whitespace-pre-wrap break-words max-h-40 overflow-y-auto"></pre>
+                            <button id="copyDiagBtn" type="button" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-lg transition-colors">
+                                Copy Diagnostics
+                            </button>
+                        </div>
+                    </details>
+                </div>
+            </section>
+        </div>
+
+        <!-- Recent Scans History Section (Shown once at least 1 QR is decoded) -->
+        <section id="historySection" class="hidden mt-8 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    Session History
+                </h2>
+                <button id="clearHistoryBtn" type="button" class="text-xs font-medium text-slate-500 hover:text-rose-600 px-2 py-1 rounded-lg transition-colors">
+                    Clear history
+                </button>
+            </div>
+            <ul id="historyList" class="divide-y divide-slate-100"></ul>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full border-t border-slate-200/70 bg-white/60 py-5 mt-auto">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p>All QR decoding runs locally in your browser. Uploaded or pasted images are never sent to a server.</p>
+            <p class="text-slate-400">Powered by ZXing-C++, Native Scanner &amp; jsQR</p>
+        </div>
+    </footer>
+
+    <!-- Hidden Offscreen Canvas for full-resolution decoding -->
+    <canvas id="decodeCanvas" class="hidden"></canvas>
+
+    <script>
+        /**
+         * QR Code Reader Application
+         * Supports decoding QR codes from:
+         *  1. Image URLs (via CORS-enabled image loading)
+         *  2. Clipboard paste (Ctrl+V / Cmd+V or Paste button)
+         *  3. Drag & Drop (local files or dragged image URLs)
+         *  4. Standard file picker
+         */
+        (function () {
+            'use strict';
+
+            // =========================================================================
+            // DOM Element References
+            // =========================================================================
+            const urlForm = document.getElementById('urlForm');
+            const urlInput = document.getElementById('urlInput');
+            const decodeUrlBtn = document.getElementById('decodeUrlBtn');
+            const sampleUrlBtn = document.getElementById('sampleUrlBtn');
+
+            const dropZone = document.getElementById('dropZone');
+            const fileInput = document.getElementById('fileInput');
+            const pasteBtn = document.getElementById('pasteBtn');
+            const clearBtn = document.getElementById('clearBtn');
+
+            const statusBanner = document.getElementById('statusBanner');
+            const statusIcon = document.getElementById('statusIcon');
+            const statusTitle = document.getElementById('statusTitle');
+            const statusMessage = document.getElementById('statusMessage');
+            const closeStatusBtn = document.getElementById('closeStatusBtn');
+
+            const emptyResultState = document.getElementById('emptyResultState');
+            const decodedResultState = document.getElementById('decodedResultState');
+            const decodedTextEl = document.getElementById('decodedText');
+            const resultTypeBadge = document.getElementById('resultTypeBadge');
+            const charCountEl = document.getElementById('charCount');
+            const copyResultBtn = document.getElementById('copyResultBtn');
+            const copyBtnText = document.getElementById('copyBtnText');
+            const openLinkBtn = document.getElementById('openLinkBtn');
+
+            const previewPlaceholder = document.getElementById('previewPlaceholder');
+            const previewCanvas = document.getElementById('previewCanvas');
+            const decodeCanvas = document.getElementById('decodeCanvas');
+            const loadingOverlay = document.getElementById('loadingOverlay');
+            const loadingText = document.getElementById('loadingText');
+            const imageMeta = document.getElementById('imageMeta');
+            const diagnosticsPanel = document.getElementById('diagnosticsPanel');
+            const diagnosticsSummary = document.getElementById('diagnosticsSummary');
+            const diagnosticsLog = document.getElementById('diagnosticsLog');
+            const copyDiagBtn = document.getElementById('copyDiagBtn');
+
+            const historySection = document.getElementById('historySection');
+            const historyList = document.getElementById('historyList');
+            const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
+            // Application State
+            let currentDecodedText = '';
+            let scanHistory = [];
+            let copyResetTimer = null;
+            let nativeDetectorChecked = false;
+            let nativeDetectorInstance = null;
+            let zxingModuleFailed = false;
+            let lastZxingError = '';
+            let lastDiagnosticsText = '';
+
+            // =========================================================================
+            // UI & Utility Helpers
+            // =========================================================================
+
+            const STATUS_STYLES = {
+                success: {
+                    classes: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+                    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
+                },
+                error: {
+                    classes: 'bg-rose-50 border-rose-200 text-rose-900',
+                    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
+                },
+                warning: {
+                    classes: 'bg-amber-50 border-amber-200 text-amber-900',
+                    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>`
+                },
+                info: {
+                    classes: 'bg-indigo-50 border-indigo-200 text-indigo-900',
+                    icon: `<svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
+                }
+            };
+
+            /**
+             * Hides the notification status banner.
+             */
+            function hideStatus() {
+                statusBanner.classList.add('hidden');
+            }
+
+            /**
+             * Displays an inline status notification banner.
+             * @param {'success'|'error'|'warning'|'info'} type
+             * @param {string} title
+             * @param {string} message
+             */
+            function showStatus(type, title, message) {
+                const style = STATUS_STYLES[type] || STATUS_STYLES.info;
+                statusBanner.className = `mb-6 rounded-2xl p-4 border flex items-start gap-3 transition-all duration-200 ${style.classes}`;
+                statusIcon.innerHTML = style.icon;
+                statusTitle.textContent = title;
+                statusMessage.textContent = message;
+                statusBanner.classList.remove('hidden');
+            }
+
+            /**
+             * Toggles the loading overlay and button disabled state while decoding.
+             * @param {boolean} isLoading
+             * @param {string} [message='Scanning image...']
+             */
+            function setLoading(isLoading, message = 'Scanning image...') {
+                loadingText.textContent = message;
+                if (isLoading) {
+                    loadingOverlay.classList.remove('hidden');
+                    decodeUrlBtn.disabled = true;
+                } else {
+                    loadingOverlay.classList.add('hidden');
+                    decodeUrlBtn.disabled = false;
+                }
+            }
+
+            /**
+             * Copies text to the clipboard using document.execCommand('copy') for reliable iFrame support.
+             * @param {string} text
+             * @returns {boolean}
+             */
+            function copyTextToClipboard(text) {
+                try {
+                    const textarea = document.createElement('textarea');
+                    textarea.value = text;
+                    textarea.setAttribute('readonly', '');
+                    textarea.style.position = 'fixed';
+                    textarea.style.top = '-9999px';
+                    textarea.style.left = '-9999px';
+                    document.body.appendChild(textarea);
+                    textarea.focus();
+                    textarea.select();
+                    const success = document.execCommand('copy');
+                    document.body.removeChild(textarea);
+                    return success;
+                } catch (err) {
+                    console.error('Clipboard copy failed:', err);
+                    return false;
+                }
+            }
+
+            /**
+             * Classifies decoded QR content into a user-friendly label and optional clickable link.
+             * @param {string} text
+             * @returns {{ label: string, isUrl: boolean, href: string|null }}
+             */
+            function classifyContent(text) {
+                const trimmed = (text || '').trim();
+                if (/^https?:\/\/\S+$/i.test(trimmed)) {
+                    return { label: 'URL', isUrl: true, href: trimmed };
+                }
+                if (/^www\.\S+\.\S+$/i.test(trimmed)) {
+                    return { label: 'URL', isUrl: true, href: `https://${trimmed}` };
+                }
+                if (/^mailto:/i.test(trimmed) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                    const href = /^mailto:/i.test(trimmed) ? trimmed : `mailto:${trimmed}`;
+                    return { label: 'Email', isUrl: true, href };
+                }
+                if (/^tel:/i.test(trimmed)) {
+                    return { label: 'Phone', isUrl: true, href: trimmed };
+                }
+                if (/^WIFI:/i.test(trimmed)) {
+                    return { label: 'Wi-Fi', isUrl: false, href: null };
+                }
+                if (/^BEGIN:VCARD/i.test(trimmed)) {
+                    return { label: 'vCard', isUrl: false, href: null };
+                }
+                if (/^BEGIN:VEVENT/i.test(trimmed)) {
+                    return { label: 'Calendar', isUrl: false, href: null };
+                }
+                if (/^(SMSTO:|sms:)/i.test(trimmed)) {
+                    return { label: 'SMS', isUrl: false, href: null };
+                }
+                if (/^geo:/i.test(trimmed)) {
+                    return { label: 'Location', isUrl: false, href: null };
+                }
+                return { label: 'Text', isUrl: false, href: null };
+            }
+
+            /**
+             * Yields control briefly so the browser can paint updated loading messages between scan passes.
+             * @returns {Promise<void>}
+             */
+            function nextFrame() {
+                return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+            }
+
+            /**
+             * Lazily initializes the browser's native BarcodeDetector API for QR codes when supported.
+             * @returns {Promise<BarcodeDetector|null>}
+             */
+            async function getNativeBarcodeDetector() {
+                if (nativeDetectorChecked) {
+                    return nativeDetectorInstance;
+                }
+                nativeDetectorChecked = true;
+
+                try {
+                    if ('BarcodeDetector' in window) {
+                        if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+                            const formats = await window.BarcodeDetector.getSupportedFormats();
+                            if (!formats.includes('qr_code')) {
+                                return null;
+                            }
+                        }
+                        nativeDetectorInstance = new window.BarcodeDetector({ formats: ['qr_code'] });
+                    }
+                } catch (err) {
+                    console.warn('Native BarcodeDetector unavailable:', err);
+                    nativeDetectorInstance = null;
+                }
+
+                return nativeDetectorInstance;
+            }
+
+            /**
+             * Converts a detected corner coordinate from the padded/scaled decode canvas back to original image pixels.
+             * @param {{ x: number, y: number }} pt
+             * @param {{ padX: number, padY: number, scale: number, origWidth: number, origHeight: number }} prepared
+             * @returns {{ x: number, y: number }}
+             */
+            function mapToOriginalCoords(pt, prepared) {
+                return {
+                    x: Math.max(0, Math.min(prepared.origWidth, (pt.x - prepared.padX) / prepared.scale)),
+                    y: Math.max(0, Math.min(prepared.origHeight, (pt.y - prepared.padY) / prepared.scale))
+                };
+            }
+
+            /**
+             * Applies percentile luminance contrast stretching (2nd–98th percentile) in-place on ImageData.
+             * Helps decode faded, colored, or low-contrast QR codes.
+             * @param {ImageData} imageData
+             */
+            function applyContrastStretch(imageData) {
+                const data = imageData.data;
+                const pixelCount = data.length / 4;
+                const hist = new Uint32Array(256);
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+                    hist[lum]++;
+                }
+
+                const lowCut = Math.floor(pixelCount * 0.02);
+                const highCut = Math.floor(pixelCount * 0.98);
+                let acc = 0;
+                let minLum = 0;
+                let maxLum = 255;
+
+                for (let i = 0; i < 256; i++) {
+                    acc += hist[i];
+                    if (acc >= lowCut) {
+                        minLum = i;
+                        break;
+                    }
+                }
+
+                acc = 0;
+                for (let i = 0; i < 256; i++) {
+                    acc += hist[i];
+                    if (acc >= highCut) {
+                        maxLum = i;
+                        break;
+                    }
+                }
+
+                const range = Math.max(1, maxLum - minLum);
+                for (let i = 0; i < data.length; i += 4) {
+                    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                    const stretched = Math.max(0, Math.min(255, Math.round(((lum - minLum) * 255) / range)));
+                    data[i] = stretched;
+                    data[i + 1] = stretched;
+                    data[i + 2] = stretched;
+                    data[i + 3] = 255;
+                }
+            }
+
+            /**
+             * Applies global Otsu binarization in-place on ImageData.
+             * @param {ImageData} imageData
+             */
+            function applyOtsuThreshold(imageData) {
+                const data = imageData.data;
+                const pixelCount = data.length / 4;
+                const hist = new Uint32Array(256);
+                let totalSum = 0;
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+                    hist[lum]++;
+                    totalSum += lum;
+                }
+
+                let sumB = 0;
+                let wB = 0;
+                let maxVar = -1;
+                let threshold = 128;
+
+                for (let t = 0; t < 256; t++) {
+                    wB += hist[t];
+                    if (wB === 0) continue;
+                    const wF = pixelCount - wB;
+                    if (wF === 0) break;
+
+                    sumB += t * hist[t];
+                    const mB = sumB / wB;
+                    const mF = (totalSum - sumB) / wF;
+                    const betweenVar = wB * wF * (mB - mF) * (mB - mF);
+                    if (betweenVar > maxVar) {
+                        maxVar = betweenVar;
+                        threshold = t;
+                    }
+                }
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                    const val = lum > threshold ? 255 : 0;
+                    data[i] = val;
+                    data[i + 1] = val;
+                    data[i + 2] = val;
+                    data[i + 3] = 255;
+                }
+            }
+
+            /**
+             * Applies fast local adaptive thresholding (using a summed-area integral image) in-place.
+             * Removes uneven lighting, shadows, and glare across photographed QR codes.
+             * @param {ImageData} imageData
+             */
+            function applyAdaptiveThreshold(imageData) {
+                const { width, height, data } = imageData;
+                const gray = new Uint8Array(width * height);
+                const integral = new Float64Array((width + 1) * (height + 1));
+
+                for (let y = 0; y < height; y++) {
+                    let rowSum = 0;
+                    const rowOffset = y * width;
+                    const intRow = (y + 1) * (width + 1);
+                    const prevIntRow = y * (width + 1);
+                    for (let x = 0; x < width; x++) {
+                        const idx = (rowOffset + x) * 4;
+                        const g = Math.round(0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]);
+                        gray[rowOffset + x] = g;
+                        rowSum += g;
+                        integral[intRow + x + 1] = integral[prevIntRow + x + 1] + rowSum;
+                    }
+                }
+
+                const radius = Math.max(8, Math.min(48, Math.round(Math.min(width, height) / 24)));
+                const bias = 10;
+
+                for (let y = 0; y < height; y++) {
+                    const y1 = Math.max(0, y - radius);
+                    const y2 = Math.min(height - 1, y + radius);
+                    const intY1 = y1 * (width + 1);
+                    const intY2 = (y2 + 1) * (width + 1);
+                    const rowOffset = y * width;
+
+                    for (let x = 0; x < width; x++) {
+                        const x1 = Math.max(0, x - radius);
+                        const x2 = Math.min(width - 1, x + radius);
+                        const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+                        const sum =
+                            integral[intY2 + x2 + 1] -
+                            integral[intY1 + x2 + 1] -
+                            integral[intY2 + x1] +
+                            integral[intY1 + x1];
+                        const localMean = sum / count;
+                        const val = gray[rowOffset + x] < localMean - bias ? 0 : 255;
+                        const idx = (rowOffset + x) * 4;
+                        data[idx] = val;
+                        data[idx + 1] = val;
+                        data[idx + 2] = val;
+                        data[idx + 3] = 255;
+                    }
+                }
+            }
+
+            /**
+             * Analyzes pixel transparency and luminance range on a fast downsampled copy of the image.
+             * @param {HTMLImageElement} img
+             * @returns {{ hasTransparency: boolean, transparentPct: number, fullyTransparentPct: number, minAlpha: number, maxAlpha: number, minLuma: number, maxLuma: number }}
+             */
+            function inspectImageStats(img) {
+                const origWidth = img.naturalWidth || img.width;
+                const origHeight = img.naturalHeight || img.height;
+                const sampleMax = 400;
+                const scale = Math.min(1, sampleMax / Math.max(origWidth, origHeight));
+                const w = Math.max(1, Math.round(origWidth * scale));
+                const h = Math.max(1, Math.round(origHeight * scale));
+
+                decodeCanvas.width = w;
+                decodeCanvas.height = h;
+                const ctx = decodeCanvas.getContext('2d', { willReadFrequently: true });
+                ctx.clearRect(0, 0, w, h);
+                ctx.drawImage(img, 0, 0, w, h);
+                const data = ctx.getImageData(0, 0, w, h).data;
+
+                const totalPixels = w * h;
+                let transparentCount = 0;
+                let fullyTransparentCount = 0;
+                let minAlpha = 255;
+                let maxAlpha = 0;
+                let minLuma = 255;
+                let maxLuma = 0;
+
+                for (let i = 0; i < data.length; i += 4) {
+                    const a = data[i + 3];
+                    if (a < minAlpha) minAlpha = a;
+                    if (a > maxAlpha) maxAlpha = a;
+                    if (a < 252) transparentCount++;
+                    if (a === 0) fullyTransparentCount++;
+                    if (a > 20) {
+                        const g = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+                        if (g < minLuma) minLuma = g;
+                        if (g > maxLuma) maxLuma = g;
+                    }
+                }
+
+                return {
+                    hasTransparency: transparentCount > 0,
+                    transparentPct: Number(((transparentCount / totalPixels) * 100).toFixed(1)),
+                    fullyTransparentPct: Number(((fullyTransparentCount / totalPixels) * 100).toFixed(1)),
+                    minAlpha,
+                    maxAlpha,
+                    minLuma,
+                    maxLuma
+                };
+            }
+
+            /**
+             * Extracts raw, unpremultiplied RGBA pixels from an image Blob using WebGL
+             * (bypassing Canvas 2D alpha premultiplication and browser color-profile conversion).
+             * This lets us emulate classic MS Paint / Windows CF_DIB behavior where the alpha
+             * byte is discarded and the raw underlying RGB channels are kept intact.
+             * @param {Blob} blob
+             * @returns {Promise<ImageData|null>}
+             */
+            async function extractUnpremultipliedImageData(blob) {
+                if (!blob || typeof createImageBitmap !== 'function') return null;
+                let bitmap = null;
+                try {
+                    bitmap = await createImageBitmap(blob, {
+                        premultiplyAlpha: 'none',
+                        colorSpaceConversion: 'none'
+                    });
+                    const w = bitmap.width;
+                    const h = bitmap.height;
+                    if (!w || !h || w > 4096 || h > 4096) return null;
+
+                    const glCanvas = document.createElement('canvas');
+                    glCanvas.width = w;
+                    glCanvas.height = h;
+                    const gl = glCanvas.getContext('webgl2') || glCanvas.getContext('webgl');
+                    if (!gl) return null;
+
+                    const tex = gl.createTexture();
+                    gl.bindTexture(gl.TEXTURE_2D, tex);
+                    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+                    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+                    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+                    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+
+                    const fb = gl.createFramebuffer();
+                    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+                    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+                    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+                        gl.deleteFramebuffer(fb);
+                        gl.deleteTexture(tex);
+                        return null;
+                    }
+
+                    const pixels = new Uint8Array(w * h * 4);
+                    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
+                    gl.deleteFramebuffer(fb);
+                    gl.deleteTexture(tex);
+                    const loseCtx = gl.getExtension('WEBGL_lose_context');
+                    if (loseCtx) loseCtx.loseContext();
+
+                    return new ImageData(new Uint8ClampedArray(pixels.buffer), w, h);
+                } catch (err) {
+                    console.warn('Unpremultiplied WebGL extraction unavailable:', err);
+                    return null;
+                } finally {
+                    if (bitmap && typeof bitmap.close === 'function') {
+                        bitmap.close();
+                    }
+                }
+            }
+
+            /**
+             * Builds a decode canvas from unpremultiplied raw RGBA pixels by stripping the alpha
+             * channel to 255 without compositing (exact MS Paint / CF_DIB behavior), framed in
+             * a clean quiet-zone border.
+             * @param {ImageData} rawImageData
+             * @param {object} opts
+             */
+            function prepareRawRgbCanvas(rawImageData, opts = {}) {
+                const origWidth = rawImageData.width;
+                const origHeight = rawImageData.height;
+                const padRatio = opts.padRatio !== undefined ? opts.padRatio : 0.16;
+                const pad = Math.max(24, Math.min(120, Math.round(Math.max(origWidth, origHeight) * padRatio)));
+                const totalW = origWidth + pad * 2;
+                const totalH = origHeight + pad * 2;
+
+                decodeCanvas.width = totalW;
+                decodeCanvas.height = totalH;
+                const ctx = decodeCanvas.getContext('2d', { willReadFrequently: true });
+                const out = ctx.createImageData(totalW, totalH);
+                const dst = out.data;
+                const src = rawImageData.data;
+                const padVal = opts.padBgColor === '#000000' ? 0 : 255;
+
+                for (let i = 0; i < dst.length; i += 4) {
+                    dst[i] = padVal;
+                    dst[i + 1] = padVal;
+                    dst[i + 2] = padVal;
+                    dst[i + 3] = 255;
+                }
+
+                for (let y = 0; y < origHeight; y++) {
+                    for (let x = 0; x < origWidth; x++) {
+                        const sIdx = (y * origWidth + x) * 4;
+                        const dIdx = ((y + pad) * totalW + (x + pad)) * 4;
+                        const r = src[sIdx];
+                        const g = src[sIdx + 1];
+                        const b = src[sIdx + 2];
+                        dst[dIdx] = opts.invert ? 255 - r : r;
+                        dst[dIdx + 1] = opts.invert ? 255 - g : g;
+                        dst[dIdx + 2] = opts.invert ? 255 - b : b;
+                        dst[dIdx + 3] = 255;
+                    }
+                }
+
+                if (opts.preprocess === 'contrast') {
+                    applyContrastStretch(out);
+                }
+                ctx.putImageData(out, 0, 0);
+
+                return {
+                    canvas: decodeCanvas,
+                    ctx,
+                    imageData: out,
+                    scale: 1,
+                    padX: pad,
+                    padY: pad,
+                    origWidth,
+                    origHeight
+                };
+            }
+
+            /**
+             * Isolates a single R, G, or B channel into grayscale for colored QR codes
+             * whose foreground and background share similar perceived luminance.
+             * @param {ImageData} imageData
+             * @param {'r'|'g'|'b'} channel
+             */
+            function extractColorChannel(imageData, channel) {
+                const offset = channel === 'r' ? 0 : channel === 'g' ? 1 : 2;
+                const data = imageData.data;
+                for (let i = 0; i < data.length; i += 4) {
+                    const v = data[i + offset];
+                    data[i] = v;
+                    data[i + 1] = v;
+                    data[i + 2] = v;
+                    data[i + 3] = 255;
+                }
+            }
+
+            /**
+             * Inverts RGB channels strictly inside the specified rectangle, preserving the outer quiet zone.
+             * @param {ImageData} imageData
+             * @param {number} rx
+             * @param {number} ry
+             * @param {number} rw
+             * @param {number} rh
+             */
+            function invertImageRect(imageData, rx, ry, rw, rh) {
+                const { width, data } = imageData;
+                const xEnd = Math.min(width, rx + rw);
+                const yEnd = Math.min(imageData.height, ry + rh);
+
+                for (let y = Math.max(0, ry); y < yEnd; y++) {
+                    for (let x = Math.max(0, rx); x < xEnd; x++) {
+                        const idx = (y * width + x) * 4;
+                        data[idx] = 255 - data[idx];
+                        data[idx + 1] = 255 - data[idx + 1];
+                        data[idx + 2] = 255 - data[idx + 2];
+                        data[idx + 3] = 255;
+                    }
+                }
+            }
+
+            /**
+             * Draws the image onto the offscreen decode canvas with optional scaling,
+             * independent quiet-zone padding and image backdrop fills, alpha-channel extraction,
+             * region inversion, smoothing, color-channel isolation, and pixel preprocessing.
+             * @param {HTMLImageElement} img
+             * @param {object} opts
+             */
+            function prepareDecodeCanvas(img, opts = {}) {
+                const origWidth = img.naturalWidth || img.width;
+                const origHeight = img.naturalHeight || img.height;
+                const maxOrig = Math.max(origWidth, origHeight);
+
+                let scale = 1;
+                if (opts.forceScale) {
+                    scale = opts.forceScale;
+                } else if (opts.maxDim && maxOrig > opts.maxDim) {
+                    scale = opts.maxDim / maxOrig;
+                }
+
+                const drawW = Math.max(1, Math.round(origWidth * scale));
+                const drawH = Math.max(1, Math.round(origHeight * scale));
+
+                // Add a quiet zone around the image to fix tightly cropped QR codes
+                const padRatio = opts.padRatio !== undefined ? opts.padRatio : 0.1;
+                const pad = padRatio > 0
+                    ? Math.max(20, Math.min(140, Math.round(Math.max(drawW, drawH) * padRatio)))
+                    : 0;
+
+                const totalW = drawW + pad * 2;
+                const totalH = drawH + pad * 2;
+
+                decodeCanvas.width = totalW;
+                decodeCanvas.height = totalH;
+
+                const ctx = decodeCanvas.getContext('2d', { willReadFrequently: true });
+                const padBgColor = opts.padBgColor || opts.bgColor || '#ffffff';
+                const imageBgColor = opts.imageBgColor || padBgColor;
+
+                ctx.save();
+                if (opts.pixelated) {
+                    ctx.imageSmoothingEnabled = false;
+                } else {
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                }
+
+                if (opts.filter && 'filter' in ctx) {
+                    ctx.filter = opts.filter;
+                }
+
+                let imageData;
+
+                if (opts.alphaOnly) {
+                    // Extract the alpha channel directly as a grayscale QR image on a crisp quiet zone
+                    ctx.clearRect(0, 0, totalW, totalH);
+                    ctx.drawImage(img, pad, pad, drawW, drawH);
+                    ctx.restore();
+
+                    imageData = ctx.getImageData(0, 0, totalW, totalH);
+                    const data = imageData.data;
+                    const padVal = padBgColor === '#000000' ? 0 : 255;
+
+                    for (let y = 0; y < totalH; y++) {
+                        const inY = y >= pad && y < pad + drawH;
+                        for (let x = 0; x < totalW; x++) {
+                            const idx = (y * totalW + x) * 4;
+                            if (inY && x >= pad && x < pad + drawW) {
+                                const alpha = data[idx + 3];
+                                const val = opts.invert ? alpha : 255 - alpha;
+                                data[idx] = val;
+                                data[idx + 1] = val;
+                                data[idx + 2] = val;
+                                data[idx + 3] = 255;
+                            } else {
+                                data[idx] = padVal;
+                                data[idx + 1] = padVal;
+                                data[idx + 2] = padVal;
+                                data[idx + 3] = 255;
+                            }
+                        }
+                    }
+                    ctx.putImageData(imageData, 0, 0);
+                } else {
+                    // Fill outer quiet zone separately from the inner image backdrop
+                    // (fixes transparent-on-white QR codes that need black fill inside + white quiet zone outside)
+                    ctx.fillStyle = padBgColor;
+                    ctx.fillRect(0, 0, totalW, totalH);
+
+                    if (imageBgColor !== padBgColor) {
+                        ctx.fillStyle = imageBgColor;
+                        ctx.fillRect(pad, pad, drawW, drawH);
+                    }
+
+                    ctx.drawImage(img, pad, pad, drawW, drawH);
+                    ctx.restore();
+
+                    imageData = ctx.getImageData(0, 0, totalW, totalH);
+
+                    if (opts.invert) {
+                        invertImageRect(imageData, pad, pad, drawW, drawH);
+                        ctx.putImageData(imageData, 0, 0);
+                    }
+                }
+
+                if (opts.channel) {
+                    extractColorChannel(imageData, opts.channel);
+                    ctx.putImageData(imageData, 0, 0);
+                }
+
+                if (opts.preprocess === 'contrast') {
+                    applyContrastStretch(imageData);
+                    ctx.putImageData(imageData, 0, 0);
+                } else if (opts.preprocess === 'otsu') {
+                    applyOtsuThreshold(imageData);
+                    ctx.putImageData(imageData, 0, 0);
+                } else if (opts.preprocess === 'adaptive') {
+                    applyAdaptiveThreshold(imageData);
+                    ctx.putImageData(imageData, 0, 0);
+                }
+
+                return {
+                    canvas: decodeCanvas,
+                    ctx,
+                    imageData,
+                    scale,
+                    padX: pad,
+                    padY: pad,
+                    origWidth,
+                    origHeight
+                };
+            }
+
+            /**
+             * Engine 1A: Decodes raw image Blob/File directly in ZXing-C++ (via stb_image),
+             * completely bypassing HTML5 Canvas alpha premultiplication and browser color management.
+             */
+            async function tryDecodeRawBlobWithZXing(blob, origWidth, origHeight) {
+                if (!blob || zxingModuleFailed || !window.ZXingWASM || typeof window.ZXingWASM.readBarcodes !== 'function') {
+                    return null;
+                }
+
+                for (const binarizer of ['LocalAverage', 'GlobalHistogram']) {
+                    try {
+                        const results = await window.ZXingWASM.readBarcodes(blob, {
+                            tryHarder: true,
+                            tryRotate: true,
+                            tryInvert: true,
+                            tryDownscale: true,
+                            binarizer,
+                            formats: ['QRCode'],
+                            maxNumberOfSymbols: 1
+                        });
+
+                        if (results && results.length > 0 && results[0].text) {
+                            const first = results[0];
+                            const pos = first.position;
+                            const corners = pos
+                                ? [pos.topLeft, pos.topRight, pos.bottomRight, pos.bottomLeft].map((pt) => ({
+                                      x: Math.max(0, Math.min(origWidth, pt.x)),
+                                      y: Math.max(0, Math.min(origHeight, pt.y))
+                                  }))
+                                : null;
+                            return {
+                                text: first.text,
+                                corners,
+                                engine: `ZXing-C++ (Raw Blob · ${binarizer})`
+                            };
+                        }
+                    } catch (err) {
+                        console.warn(`ZXing-C++ raw blob (${binarizer}) failed:`, err);
+                        lastZxingError = err && err.message ? err.message : String(err);
+                    }
+                }
+
+                return null;
+            }
+
+            /**
+             * Engine 1B: Decodes prepared ImageData using ZXing-C++ WebAssembly (zxing-wasm).
+             * Supports LocalAverage and GlobalHistogram binarizers.
+             */
+            async function tryDecodeWithZXing(prepared, binarizer = 'LocalAverage') {
+                if (zxingModuleFailed || !window.ZXingWASM || typeof window.ZXingWASM.readBarcodes !== 'function') {
+                    return null;
+                }
+
+                try {
+                    const results = await window.ZXingWASM.readBarcodes(prepared.imageData, {
+                        tryHarder: true,
+                        tryRotate: true,
+                        tryInvert: true,
+                        tryDownscale: true,
+                        binarizer,
+                        formats: ['QRCode'],
+                        maxNumberOfSymbols: 1
+                    });
+
+                    if (results && results.length > 0 && results[0].text) {
+                        const first = results[0];
+                        const pos = first.position;
+                        const corners = pos
+                            ? [pos.topLeft, pos.topRight, pos.bottomRight, pos.bottomLeft].map((pt) =>
+                                  mapToOriginalCoords(pt, prepared)
+                              )
+                            : null;
+                        return {
+                            text: first.text,
+                            corners,
+                            engine: binarizer === 'LocalAverage' ? 'ZXing-C++' : `ZXing-C++ (${binarizer})`
+                        };
+                    }
+                } catch (err) {
+                    console.warn('ZXing-C++ decode failed:', err);
+                    lastZxingError = err && err.message ? err.message : String(err);
+                    if (/wasm|fetch|network|instantiate|compile/i.test(lastZxingError)) {
+                        zxingModuleFailed = true;
+                    }
+                }
+
+                return null;
+            }
+
+            /**
+             * Engine 2: Decodes using the browser's native BarcodeDetector API (when supported).
+             */
+            async function tryDecodeWithNative(prepared) {
+                const detector = await getNativeBarcodeDetector();
+                if (!detector) return null;
+
+                try {
+                    const results = await detector.detect(prepared.canvas);
+                    const match = results && results.find((r) => r && r.rawValue);
+                    if (match) {
+                        const corners = Array.isArray(match.cornerPoints) && match.cornerPoints.length >= 4
+                            ? match.cornerPoints.slice(0, 4).map((pt) => mapToOriginalCoords(pt, prepared))
+                            : null;
+                        return {
+                            text: match.rawValue,
+                            corners,
+                            engine: 'Native Scanner'
+                        };
+                    }
+                } catch (err) {
+                    console.warn('Native BarcodeDetector pass failed:', err);
+                }
+
+                return null;
+            }
+
+            /**
+             * Engine 3: Decodes using jsQR (pure JavaScript fallback).
+             */
+            function tryDecodeWithJsQR(prepared) {
+                if (typeof jsQR !== 'function') return null;
+
+                try {
+                    const decoded = jsQR(
+                        prepared.imageData.data,
+                        prepared.imageData.width,
+                        prepared.imageData.height,
+                        { inversionAttempts: 'attemptBoth' }
+                    );
+
+                    if (decoded && decoded.data) {
+                        const loc = decoded.location;
+                        const corners = loc
+                            ? [
+                                  loc.topLeftCorner,
+                                  loc.topRightCorner,
+                                  loc.bottomRightCorner,
+                                  loc.bottomLeftCorner
+                              ].map((pt) => mapToOriginalCoords(pt, prepared))
+                            : null;
+                        return {
+                            text: decoded.data,
+                            corners,
+                            engine: 'jsQR'
+                        };
+                    }
+                } catch (err) {
+                    console.warn('jsQR pass failed:', err);
+                }
+
+                return null;
+            }
+
+            /**
+             * Runs all available engines on a single prepared canvas configuration.
+             */
+            async function runAllEngines(prepared, extraBinarizer = false) {
+                // 1. ZXing-C++ (WASM) — LocalAverage binarizer
+                const zxingResult = await tryDecodeWithZXing(prepared, 'LocalAverage');
+                if (zxingResult) return zxingResult;
+
+                // Optional GlobalHistogram binarizer (often rescues clean synthetic/transparent PNGs)
+                if (extraBinarizer) {
+                    const zxingGlobal = await tryDecodeWithZXing(prepared, 'GlobalHistogram');
+                    if (zxingGlobal) return zxingGlobal;
+                }
+
+                // 2. Native BarcodeDetector (OS / Browser ML)
+                const nativeResult = await tryDecodeWithNative(prepared);
+                if (nativeResult) return nativeResult;
+
+                // 3. jsQR fallback
+                const jsQrResult = tryDecodeWithJsQR(prepared);
+                if (jsQrResult) return jsQrResult;
+
+                return null;
+            }
+
+            /**
+             * Populates the collapsible Scan Diagnostics panel with technical details from the scan.
+             */
+            function updateDiagnostics(info) {
+                const lines = [
+                    `Source: ${info.sourceLabel}`,
+                    `Dimensions: ${info.origWidth} × ${info.origHeight} px`,
+                    info.blobInfo ? `Blob: ${info.blobInfo}` : 'Blob: N/A (URL image)',
+                    info.clipboardInfo ? `Clipboard: ${info.clipboardInfo}` : null,
+                    `Alpha: ${info.stats.hasTransparency ? `Yes (${info.stats.transparentPct}% < 252, ${info.stats.fullyTransparentPct}% == 0, range ${info.stats.minAlpha}–${info.stats.maxAlpha})` : 'Opaque (all alpha = 255)'}`,
+                    `Luminance (opaque px): ${info.stats.minLuma}–${info.stats.maxLuma}`,
+                    `Engines: ZXing-C++=${info.zxingStatus}, Native=${info.nativeStatus}, jsQR=${typeof jsQR === 'function' ? 'Ready' : 'Missing'}`,
+                    `Passes attempted: ${info.passesTried}`,
+                    `Outcome: ${info.outcome}`
+                ].filter(Boolean);
+
+                lastDiagnosticsText = lines.join('\n');
+                diagnosticsLog.textContent = lastDiagnosticsText;
+                diagnosticsSummary.textContent = info.shortSummary;
+                diagnosticsPanel.classList.remove('hidden');
+                if (info.autoOpen) {
+                    diagnosticsPanel.open = true;
+                }
+            }
+
+            /**
+             * Attempts to decode a QR code from an HTMLImageElement (and optional raw Blob) using a
+             * comprehensive multi-engine, multi-pass pipeline including raw-blob C++ decoding,
+             * MS Paint unpremultiplied raw-RGB emulation, transparency flattening, full-range
+             * multi-scale resizing, wide quiet-zone padding, color-channel separation, and thresholding.
+             * @param {HTMLImageElement} img
+             * @param {string} sourceLabel - Description of where the image came from
+             * @param {Blob|null} [sourceBlob=null] - Original image Blob if loaded from file/clipboard
+             * @param {string} [clipboardInfo=''] - Diagnostic summary of clipboard MIME types
+             */
+            async function decodeImageElement(img, sourceLabel, sourceBlob = null, clipboardInfo = '') {
+                try {
+                    const origWidth = img.naturalWidth || img.width;
+                    const origHeight = img.naturalHeight || img.height;
+
+                    if (!origWidth || !origHeight) {
+                        showStatus('error', 'Invalid Image', 'The loaded image has zero dimensions and cannot be scanned.');
+                        setLoading(false);
+                        return;
+                    }
+
+                    const stats = inspectImageStats(img);
+                    const hasTransparency = stats.hasTransparency;
+                    imageMeta.textContent = `${origWidth} × ${origHeight}px${hasTransparency ? ' · Alpha' : ''} · ${sourceLabel}`;
+
+                    const maxOrig = Math.max(origWidth, origHeight);
+                    let decodedResult = null;
+                    let winningPass = null;
+                    let passesTried = 0;
+
+                    // Pre-pass A: Standard full-res (white backdrop + white quiet zone, both ZXing binarizers)
+                    setLoading(true, 'Scanning image...');
+                    passesTried++;
+                    const pass1 = { label: 'Standard (white bg)', maxDim: 2200, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.12 };
+                    decodedResult = await runAllEngines(prepareDecodeCanvas(img, pass1), true);
+                    if (decodedResult) winningPass = pass1;
+
+                    // Pre-pass B: Direct Raw Blob via ZXing-C++ (stb_image, bypasses Canvas premultiplication & ICC)
+                    if (!decodedResult && sourceBlob) {
+                        setLoading(true, 'Scanning raw image bytes...');
+                        await nextFrame();
+                        passesTried++;
+                        decodedResult = await tryDecodeRawBlobWithZXing(sourceBlob, origWidth, origHeight);
+                        if (decodedResult) winningPass = { label: 'Raw PNG/Blob bytes' };
+                    }
+
+                    // Pre-pass C: MS Paint Exact-Emulation (unpremultiplied raw RGB ignoring alpha via WebGL)
+                    if (!decodedResult && sourceBlob && hasTransparency) {
+                        setLoading(true, 'Extracting raw RGB (ignoring alpha)...');
+                        await nextFrame();
+                        const rawImgData = await extractUnpremultipliedImageData(sourceBlob);
+                        if (rawImgData) {
+                            const rawPasses = [
+                                { label: 'Raw RGB (alpha stripped)', padBgColor: '#ffffff', padRatio: 0.18 },
+                                { label: 'Raw RGB inverted (alpha stripped)', padBgColor: '#ffffff', invert: true, padRatio: 0.18 },
+                                { label: 'Raw RGB contrast-stretched', padBgColor: '#ffffff', preprocess: 'contrast', padRatio: 0.18 }
+                            ];
+                            for (const rp of rawPasses) {
+                                passesTried++;
+                                decodedResult = await runAllEngines(prepareRawRgbCanvas(rawImgData, rp), true);
+                                if (decodedResult) {
+                                    winningPass = rp;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    // Transparency-specific compositing & alpha-map passes
+                    const transparencyPasses = hasTransparency
+                        ? [
+                              // Transparent dark modules on opaque white: black inside image + white quiet zone outside
+                              { label: 'Flattening transparency (dark fill)...', maxDim: 2200, imageBgColor: '#000000', padBgColor: '#ffffff', padRatio: 0.14 },
+
+                              // White/light modules on transparent background: black inside -> inverted to crisp black-on-white + white quiet zone
+                              { label: 'Checking light-on-transparent QR...', maxDim: 2200, imageBgColor: '#000000', padBgColor: '#ffffff', invert: true, padRatio: 0.14 },
+
+                              // Mid-gray backdrop for mixed light/dark transparent graphics
+                              { label: 'Checking neutral backdrop...', maxDim: 2000, imageBgColor: '#808080', padBgColor: '#ffffff', preprocess: 'contrast', padRatio: 0.14 },
+
+                              // Alpha-only channel map (opaque modules on transparent background, any color)
+                              { label: 'Scanning alpha channel...', maxDim: 1800, alphaOnly: true, padBgColor: '#ffffff', padRatio: 0.14 },
+
+                              // Inverted alpha-only channel map (transparent modules on opaque background, any color)
+                              { label: 'Scanning inverted alpha channel...', maxDim: 1800, alphaOnly: true, invert: true, padBgColor: '#ffffff', padRatio: 0.14 }
+                          ]
+                        : [];
+
+                    // Ordered enhancement & multi-scale passes (now covers ALL image sizes including 320–650px!)
+                    const passes = [
+                        ...transparencyPasses,
+
+                        // Extra-wide white quiet zone (emulates pasting onto a large white MS Paint canvas)
+                        { label: 'Adding wide quiet zone...', maxDim: 2000, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.28, extraBinarizer: true },
+
+                        // Explicit inversion onto white quiet zone (fixes dark-mode / white-on-black QR codes)
+                        { label: 'Checking inverted QR...', maxDim: 1800, imageBgColor: '#000000', padBgColor: '#ffffff', invert: true, padRatio: 0.14, extraBinarizer: true },
+
+                        // Dark quiet zone (fixes tightly cropped white-on-black inverted QR codes)
+                        { label: 'Checking dark-bordered QR...', maxDim: 1800, imageBgColor: '#000000', padBgColor: '#000000', padRatio: 0.14 },
+
+                        // Percentile contrast stretch (fixes colored, faded, or low-contrast QR codes)
+                        { label: 'Enhancing contrast...', maxDim: 1800, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, preprocess: 'contrast', extraBinarizer: true },
+
+                        // Bilinear scale sweep (emulates Windows DPI / MS Paint resampling that fixes hairline gaps & aliasing)
+                        ...(maxOrig >= 180 ? [{ label: 'Resampling (0.75×)...', forceScale: 0.75, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.16, extraBinarizer: true }] : []),
+                        ...(maxOrig >= 240 ? [{ label: 'Resampling (0.5×)...', forceScale: 0.5, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.16, extraBinarizer: true }] : []),
+                        ...(maxOrig <= 900 ? [{ label: 'Upscaling (1.5×)...', forceScale: 1.5, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.16 }] : []),
+                        ...(maxOrig <= 600 ? [{ label: 'Upscaling crisp (2×)...', forceScale: 2, pixelated: true, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.16 }] : []),
+
+                        // Local adaptive thresholding (fixes shadows, glare, and uneven lighting)
+                        { label: 'Removing shadows & glare...', maxDim: 1400, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, preprocess: 'adaptive' },
+
+                        // Soft blur + Otsu threshold (merges dotted/rounded QR modules & removes screen moiré)
+                        { label: 'Scanning stylized QR...', maxDim: 1400, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, filter: 'blur(1px)', preprocess: 'otsu' },
+
+                        // Individual RGB channel separation (fixes colored QR codes with low grayscale contrast)
+                        { label: 'Checking color channels (R)...', maxDim: 1400, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, channel: 'r', preprocess: 'contrast' },
+                        { label: 'Checking color channels (G)...', maxDim: 1400, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, channel: 'g', preprocess: 'contrast' },
+                        { label: 'Checking color channels (B)...', maxDim: 1400, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, channel: 'b', preprocess: 'contrast' },
+
+                        // Downscaled high-res camera photo fallback
+                        ...(maxOrig > 1000 ? [{ label: 'Deep scanning (900px)...', maxDim: 900, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14 }] : []),
+                        ...(maxOrig > 650 ? [{ label: 'Final deep scan (600px)...', maxDim: 600, imageBgColor: '#ffffff', padBgColor: '#ffffff', padRatio: 0.14, preprocess: 'contrast' }] : [])
+                    ];
+
+                    if (!decodedResult) {
+                        for (let i = 0; i < passes.length; i++) {
+                            const pass = passes[i];
+                            setLoading(true, pass.label);
+                            await nextFrame();
+                            passesTried++;
+
+                            const prepared = prepareDecodeCanvas(img, pass);
+                            decodedResult = await runAllEngines(prepared, Boolean(pass.extraBinarizer));
+                            if (decodedResult) {
+                                winningPass = pass;
+                                break;
+                            }
+                        }
+                    }
+
+                    // Choose a readable preview backdrop for transparent images
+                    const previewBackdrop = hasTransparency
+                        ? (winningPass && (winningPass.imageBgColor === '#000000' || winningPass.alphaOnly) ? '#0f172a' : 'checkerboard')
+                        : '#ffffff';
+
+                    // Render the visual preview canvas with optional bounding box
+                    renderPreview(img, decodedResult ? decodedResult.corners : null, previewBackdrop);
+
+                    const nativeAvailable = Boolean(await getNativeBarcodeDetector());
+                    const zxingStatus = zxingModuleFailed
+                        ? `Failed (${lastZxingError || 'WASM error'})`
+                        : window.ZXingWASM && typeof window.ZXingWASM.readBarcodes === 'function'
+                            ? (lastZxingError ? `Ready (last warn: ${lastZxingError})` : 'Ready')
+                            : 'Not Loaded';
+
+                    updateDiagnostics({
+                        sourceLabel,
+                        origWidth,
+                        origHeight,
+                        blobInfo: sourceBlob ? `${sourceBlob.type || 'unknown'} · ${(sourceBlob.size / 1024).toFixed(1)} KB` : '',
+                        clipboardInfo,
+                        stats,
+                        zxingStatus,
+                        nativeStatus: nativeAvailable ? 'Ready' : 'Unavailable',
+                        passesTried,
+                        outcome: decodedResult
+                            ? `Decoded via ${decodedResult.engine} on pass "${winningPass ? winningPass.label : 'Initial'}"`
+                            : 'No QR code detected across all passes',
+                        shortSummary: decodedResult ? decodedResult.engine : `${passesTried} passes failed`,
+                        autoOpen: !decodedResult
+                    });
+
+                    if (decodedResult && decodedResult.text) {
+                        displayDecodedResult(decodedResult.text, sourceLabel);
+                        showStatus(
+                            'success',
+                            'QR Code Decoded',
+                            `Successfully extracted text via ${decodedResult.engine} (${winningPass ? winningPass.label : 'Standard'}).`
+                        );
+                    } else {
+                        clearDecodedResult();
+                        showStatus(
+                            'warning',
+                            'No QR Code Found',
+                            'No valid QR code was detected after multi-engine scanning. Check "Scan Diagnostics" below the preview to inspect image stats and engine status.'
+                        );
+                    }
+                } catch (err) {
+                    console.error('QR decoding error:', err);
+                    if (err.name === 'SecurityError') {
+                        showStatus(
+                            'error',
+                            'Blocked by CORS Policy',
+                            'The remote server does not allow reading pixel data from this URL. Right-click the image, copy it, and paste it directly here (Ctrl+V / ⌘V).'
+                        );
+                    } else {
+                        showStatus('error', 'Decoding Error', err.message || 'An unexpected error occurred while reading the image.');
+                    }
+                } finally {
+                    setLoading(false);
+                }
+            }
+
+            /**
+             * Draws the loaded image onto the visible preview canvas and highlights the QR code location.
+             * @param {HTMLImageElement} img
+             * @param {Array<{x: number, y: number}>|null} origCorners - 4 corner points in original image coordinates
+             * @param {string} [backdrop='#ffffff'] - Solid fill color or 'checkerboard' for transparent images
+             */
+            function renderPreview(img, origCorners, backdrop = '#ffffff') {
+                const origWidth = img.naturalWidth || img.width;
+                const origHeight = img.naturalHeight || img.height;
+
+                // Cap preview canvas internal resolution to keep rendering snappy
+                const maxPreviewDim = 900;
+                const previewScale = Math.min(1, maxPreviewDim / Math.max(origWidth, origHeight));
+                const pWidth = Math.max(1, Math.round(origWidth * previewScale));
+                const pHeight = Math.max(1, Math.round(origHeight * previewScale));
+
+                previewCanvas.width = pWidth;
+                previewCanvas.height = pHeight;
+
+                const ctx = previewCanvas.getContext('2d');
+
+                if (backdrop === 'checkerboard') {
+                    const tile = Math.max(8, Math.round(Math.min(pWidth, pHeight) / 28));
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, pWidth, pHeight);
+                    ctx.fillStyle = '#e2e8f0';
+                    for (let y = 0; y < pHeight; y += tile) {
+                        for (let x = 0; x < pWidth; x += tile) {
+                            if (((x / tile) + (y / tile)) % 2 === 1) {
+                                ctx.fillRect(x, y, tile, tile);
+                            }
+                        }
+                    }
+                } else {
+                    ctx.fillStyle = backdrop;
+                    ctx.fillRect(0, 0, pWidth, pHeight);
+                }
+
+                ctx.drawImage(img, 0, 0, pWidth, pHeight);
+
+                // Draw emerald-green highlight polygon around detected QR code
+                if (origCorners && origCorners.length >= 4) {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.moveTo(origCorners[0].x * previewScale, origCorners[0].y * previewScale);
+                    for (let i = 1; i < origCorners.length; i++) {
+                        ctx.lineTo(origCorners[i].x * previewScale, origCorners[i].y * previewScale);
+                    }
+                    ctx.closePath();
+
+                    // Subtle translucent fill + crisp border
+                    ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+                    ctx.fill();
+                    ctx.lineWidth = Math.max(3, Math.round(Math.min(pWidth, pHeight) * 0.012));
+                    ctx.strokeStyle = '#10b981';
+                    ctx.lineJoin = 'round';
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                previewPlaceholder.classList.add('hidden');
+                previewCanvas.classList.remove('hidden');
+            }
+
+            // =========================================================================
+            // Decoded Output & Session History Management
+            // =========================================================================
+
+            /**
+             * Updates the Decoded Output card and appends to session history.
+             * @param {string} text
+             * @param {string} sourceLabel
+             * @param {boolean} [recordHistory=true]
+             */
+            function displayDecodedResult(text, sourceLabel, recordHistory = true) {
+                currentDecodedText = text;
+                const info = classifyContent(text);
+
+                decodedTextEl.textContent = text;
+                resultTypeBadge.textContent = info.label;
+                resultTypeBadge.classList.remove('hidden');
+
+                charCountEl.textContent = `${text.length} ${text.length === 1 ? 'char' : 'chars'}`;
+                charCountEl.classList.remove('hidden');
+
+                if (info.isUrl && info.href) {
+                    openLinkBtn.href = info.href;
+                    openLinkBtn.classList.remove('hidden');
+                } else {
+                    openLinkBtn.classList.add('hidden');
+                    openLinkBtn.removeAttribute('href');
+                }
+
+                emptyResultState.classList.add('hidden');
+                decodedResultState.classList.remove('hidden');
+
+                if (recordHistory) {
+                    addToHistory(text, sourceLabel, info.label);
+                }
+            }
+
+            /**
+             * Resets only the decoded output card back to its empty state.
+             */
+            function clearDecodedResult() {
+                currentDecodedText = '';
+                decodedTextEl.textContent = '';
+                resultTypeBadge.classList.add('hidden');
+                charCountEl.classList.add('hidden');
+                openLinkBtn.classList.add('hidden');
+                decodedResultState.classList.add('hidden');
+                emptyResultState.classList.remove('hidden');
+            }
+
+            /**
+             * Adds a decoded item to the in-memory session history list.
+             * @param {string} text
+             * @param {string} sourceLabel
+             * @param {string} typeLabel
+             */
+            function addToHistory(text, sourceLabel, typeLabel) {
+                const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                // Avoid duplicate consecutive entries
+                if (scanHistory.length > 0 && scanHistory[0].text === text) {
+                    scanHistory[0].timestamp = timestamp;
+                } else {
+                    scanHistory.unshift({ text, sourceLabel, typeLabel, timestamp });
+                    if (scanHistory.length > 12) {
+                        scanHistory.pop();
+                    }
+                }
+                renderHistory();
+            }
+
+            /**
+             * Renders the session history list safely using DOM nodes.
+             */
+            function renderHistory() {
+                historyList.innerHTML = '';
+
+                if (scanHistory.length === 0) {
+                    historySection.classList.add('hidden');
+                    return;
+                }
+
+                historySection.classList.remove('hidden');
+
+                scanHistory.forEach((item) => {
+                    const li = document.createElement('li');
+                    li.className = 'py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3';
+
+                    const left = document.createElement('div');
+                    left.className = 'min-w-0 flex-1';
+
+                    const metaRow = document.createElement('div');
+                    metaRow.className = 'flex items-center gap-2 mb-1';
+
+                    const badge = document.createElement('span');
+                    badge.className = 'text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
+                    badge.textContent = item.typeLabel;
+
+                    const sourceSpan = document.createElement('span');
+                    sourceSpan.className = 'text-xs text-slate-400';
+                    sourceSpan.textContent = `${item.sourceLabel} · ${item.timestamp}`;
+
+                    metaRow.appendChild(badge);
+                    metaRow.appendChild(sourceSpan);
+
+                    const textEl = document.createElement('p');
+                    textEl.className = 'text-sm text-slate-800 font-mono truncate';
+                    textEl.title = item.text;
+                    textEl.textContent = item.text;
+
+                    left.appendChild(metaRow);
+                    left.appendChild(textEl);
+
+                    const actions = document.createElement('div');
+                    actions.className = 'flex items-center gap-2 shrink-0';
+
+                    const viewBtn = document.createElement('button');
+                    viewBtn.type = 'button';
+                    viewBtn.className = 'text-xs font-medium text-indigo-600 hover:text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition-colors';
+                    viewBtn.textContent = 'View';
+                    viewBtn.addEventListener('click', () => {
+                        displayDecodedResult(item.text, item.sourceLabel, false);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                    });
+
+                    const copyBtn = document.createElement('button');
+                    copyBtn.type = 'button';
+                    copyBtn.className = 'text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg transition-colors';
+                    copyBtn.textContent = 'Copy';
+                    copyBtn.addEventListener('click', () => {
+                        if (copyTextToClipboard(item.text)) {
+                            copyBtn.textContent = 'Copied!';
+                            setTimeout(() => {
+                                copyBtn.textContent = 'Copy';
+                            }, 1500);
+                        }
+                    });
+
+                    actions.appendChild(viewBtn);
+                    actions.appendChild(copyBtn);
+
+                    li.appendChild(left);
+                    li.appendChild(actions);
+                    historyList.appendChild(li);
+                });
+            }
+
+            /**
+             * Resets preview, input, status banner, and current result.
+             */
+            function resetWorkspace() {
+                urlInput.value = '';
+                fileInput.value = '';
+                clearDecodedResult();
+                hideStatus();
+                previewCanvas.classList.add('hidden');
+                previewPlaceholder.classList.remove('hidden');
+                imageMeta.textContent = '';
+                diagnosticsPanel.classList.add('hidden');
+                diagnosticsPanel.open = false;
+                diagnosticsLog.textContent = '';
+                lastDiagnosticsText = '';
+                setLoading(false);
+            }
+
+            // =========================================================================
+            // Image Loaders (URL, File/Blob, Dragged HTML/Text)
+            // =========================================================================
+
+            /**
+             * Loads an image from a remote URL or Data URL with CORS enabled.
+             * @param {string} rawUrl
+             */
+            function loadImageFromUrl(rawUrl) {
+                const trimmed = (rawUrl || '').trim();
+                if (!trimmed) {
+                    showStatus('warning', 'Missing URL', 'Please enter an image URL to decode.');
+                    return;
+                }
+
+                // Validate URL format (allow http, https, data:image)
+                if (!/^(https?:\/\/|data:image\/)/i.test(trimmed)) {
+                    showStatus('error', 'Invalid URL', 'Please enter a valid http://, https://, or data:image URL.');
+                    return;
+                }
+
+                hideStatus();
+                setLoading(true, 'Loading image from URL...');
+
+                const img = new Image();
+                // Request anonymous CORS access so canvas pixel reading is allowed
+                if (!trimmed.startsWith('data:')) {
+                    img.crossOrigin = 'anonymous';
+                }
+
+                img.onload = function () {
+                    decodeImageElement(img, 'URL');
+                };
+
+                img.onerror = function () {
+                    setLoading(false);
+                    showStatus(
+                        'error',
+                        'Could Not Load Image URL',
+                        'The image failed to load or was blocked by the remote server’s CORS policy. Try right-clicking the image in your browser, selecting "Copy Image", and pressing Ctrl+V / ⌘V here.'
+                    );
+                };
+
+                img.src = trimmed;
+            }
+
+            /**
+             * Loads an image from a File or Blob (file input, drag & drop, clipboard paste).
+             * @param {Blob|File} blob
+             * @param {string} sourceLabel
+             * @param {string} [clipboardInfo='']
+             */
+            function loadImageFromBlob(blob, sourceLabel, clipboardInfo = '') {
+                if (!blob) return;
+
+                if (blob.type && !blob.type.startsWith('image/')) {
+                    showStatus('error', 'Unsupported File Type', `Expected an image file, but received "${blob.type}".`);
+                    return;
+                }
+
+                hideStatus();
+                setLoading(true, 'Loading image...');
+
+                const objectUrl = URL.createObjectURL(blob);
+                const img = new Image();
+
+                img.onload = async function () {
+                    try {
+                        if (typeof img.decode === 'function') {
+                            await img.decode();
+                        }
+                    } catch (_) {
+                        // Proceed with loaded image even if decode() rejects
+                    }
+                    URL.revokeObjectURL(objectUrl);
+                    decodeImageElement(img, sourceLabel, blob, clipboardInfo);
+                };
+
+                img.onerror = function () {
+                    URL.revokeObjectURL(objectUrl);
+                    setLoading(false);
+                    showStatus('error', 'Invalid Image File', 'The provided file could not be rendered as an image.');
+                };
+
+                img.src = objectUrl;
+            }
+
+            /**
+             * Extracts an image file or image URL from DataTransfer (drag & drop or paste event).
+             * @param {DataTransfer} dt
+             * @param {string} sourceLabel
+             * @returns {boolean} True if handled
+             */
+            function handleDataTransfer(dt, sourceLabel) {
+                if (!dt) return false;
+
+                const clipboardTypes = dt.types ? Array.from(dt.types).join(', ') : '';
+                const fileSummaries = dt.files
+                    ? Array.from(dt.files).map((f) => `${f.name || 'unnamed'} (${f.type || 'unknown'}, ${(f.size / 1024).toFixed(1)} KB)`).join('; ')
+                    : '';
+                const clipboardInfo = [
+                    clipboardTypes ? `types=[${clipboardTypes}]` : null,
+                    fileSummaries ? `files=[${fileSummaries}]` : null
+                ].filter(Boolean).join(' | ');
+
+                // 1. Check files first
+                if (dt.files && dt.files.length > 0) {
+                    const imageFile = Array.from(dt.files).find((f) => f.type.startsWith('image/')) || dt.files[0];
+                    if (imageFile) {
+                        loadImageFromBlob(imageFile, sourceLabel, clipboardInfo);
+                        return true;
+                    }
+                }
+
+                // 2. Check clipboard/drag items for image blobs
+                if (dt.items && dt.items.length > 0) {
+                    for (let i = 0; i < dt.items.length; i++) {
+                        const item = dt.items[i];
+                        if (item.kind === 'file' && item.type.startsWith('image/')) {
+                            const file = item.getAsFile();
+                            if (file) {
+                                loadImageFromBlob(file, sourceLabel, clipboardInfo);
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                // 3. Check for dragged web image HTML (<img src="...">)
+                const htmlData = dt.getData('text/html');
+                if (htmlData) {
+                    const match = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i);
+                    if (match && match[1]) {
+                        urlInput.value = match[1];
+                        loadImageFromUrl(match[1]);
+                        return true;
+                    }
+                }
+
+                // 4. Check for dragged/pasted image URL string
+                const textData = (dt.getData('text/uri-list') || dt.getData('text/plain') || '').trim();
+                if (textData && /^(https?:\/\/|data:image\/)/i.test(textData)) {
+                    const firstLine = textData.split(/\r?\n/)[0].trim();
+                    urlInput.value = firstLine;
+                    loadImageFromUrl(firstLine);
+                    return true;
+                }
+
+                return false;
+            }
+
+            // =========================================================================
+            // Event Listeners
+            // =========================================================================
+
+            // URL form submission
+            urlForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                loadImageFromUrl(urlInput.value);
+            });
+
+            // Sample QR code button (uses a CORS-friendly public QR generator API)
+            sampleUrlBtn.addEventListener('click', () => {
+                const sampleUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=16&data=https%3A%2F%2Fexample.com%2Fhello-qr-reader';
+                urlInput.value = sampleUrl;
+                loadImageFromUrl(sampleUrl);
+            });
+
+            // Drop zone click & keyboard activation
+            dropZone.addEventListener('click', () => {
+                fileInput.click();
+            });
+
+            dropZone.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInput.click();
+                }
+            });
+
+            // File picker change
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (file) {
+                    loadImageFromBlob(file, file.name || 'File');
+                }
+                // Reset value so selecting the same file again still fires change
+                fileInput.value = '';
+            });
+
+            // Drag & Drop visual highlights and handling on dropZone
+            ['dragenter', 'dragover'].forEach((evtName) => {
+                dropZone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add('border-indigo-500', 'bg-indigo-50/70', 'scale-[1.01]');
+                });
+            });
+
+            ['dragleave', 'dragend', 'drop'].forEach((evtName) => {
+                dropZone.addEventListener(evtName, (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/70', 'scale-[1.01]');
+                });
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                const handled = handleDataTransfer(e.dataTransfer, 'Dropped Image');
+                if (!handled) {
+                    showStatus('warning', 'Unsupported Drop Item', 'Please drop an image file or an image dragged from a webpage.');
+                }
+            });
+
+            // Also allow dropping anywhere on the page window for convenience
+            window.addEventListener('dragover', (e) => {
+                e.preventDefault();
+            });
+
+            window.addEventListener('drop', (e) => {
+                if (e.target === dropZone || dropZone.contains(e.target)) return;
+                e.preventDefault();
+                handleDataTransfer(e.dataTransfer, 'Dropped Image');
+            });
+
+            // Global Clipboard Paste Listener (Ctrl+V / Cmd+V anywhere)
+            document.addEventListener('paste', (e) => {
+                const activeEl = document.activeElement;
+                const isTypingInUrlInput = activeEl === urlInput;
+                const dt = e.clipboardData;
+                if (!dt) return;
+
+                // Check if clipboard contains an image
+                const hasImageFile =
+                    (dt.files && Array.from(dt.files).some((f) => f.type.startsWith('image/'))) ||
+                    (dt.items && Array.from(dt.items).some((it) => it.kind === 'file' && it.type.startsWith('image/')));
+
+                // If pasting an image, always decode it immediately even if urlInput is focused
+                if (hasImageFile) {
+                    e.preventDefault();
+                    handleDataTransfer(dt, 'Clipboard Paste');
+                    return;
+                }
+
+                // If user is pasting text into the URL input, let normal input paste proceed
+                if (isTypingInUrlInput) {
+                    return;
+                }
+
+                // Otherwise check if pasted text is an image URL
+                const handled = handleDataTransfer(dt, 'Clipboard Paste');
+                if (handled) {
+                    e.preventDefault();
+                } else {
+                    showStatus('info', 'No Image in Clipboard', 'Copy an image or screenshot first, then press Ctrl+V / ⌘V.');
+                }
+            });
+
+            // Explicit "Paste Image" Button using Async Clipboard API with helpful fallback
+            pasteBtn.addEventListener('click', async () => {
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.read === 'function') {
+                        const clipboardItems = await navigator.clipboard.read();
+                        for (const item of clipboardItems) {
+                            const imageType = item.types.find((t) => t.startsWith('image/'));
+                            if (imageType) {
+                                const blob = await item.getType(imageType);
+                                loadImageFromBlob(blob, 'Clipboard Paste');
+                                return;
+                            }
+                        }
+
+                        // Fall back to reading clipboard text in case it's an image URL
+                        if (typeof navigator.clipboard.readText === 'function') {
+                            const text = (await navigator.clipboard.readText()).trim();
+                            if (/^(https?:\/\/|data:image\/)/i.test(text)) {
+                                urlInput.value = text;
+                                loadImageFromUrl(text);
+                                return;
+                            }
+                        }
+
+                        showStatus('warning', 'No Image Found in Clipboard', 'Your clipboard does not contain an image or image URL. Copy an image first and try again.');
+                    } else {
+                        showStatus('info', 'Use Keyboard Shortcut', 'Your browser restricts reading the clipboard from a button. Press Ctrl+V (or ⌘V on Mac) anywhere on this page to paste.');
+                    }
+                } catch (err) {
+                    console.warn('Clipboard button read blocked:', err);
+                    showStatus('info', 'Press Ctrl+V / ⌘V to Paste', 'Clipboard access via button was denied by the browser. Simply press Ctrl+V (Windows/Linux) or ⌘V (Mac) anywhere on the page.');
+                }
+            });
+
+            // Copy Decoded Text Button
+            copyResultBtn.addEventListener('click', () => {
+                if (!currentDecodedText) return;
+                const ok = copyTextToClipboard(currentDecodedText);
+                if (ok) {
+                    copyBtnText.textContent = 'Copied!';
+                    clearTimeout(copyResetTimer);
+                    copyResetTimer = setTimeout(() => {
+                        copyBtnText.textContent = 'Copy Text';
+                    }, 1800);
+                } else {
+                    showStatus('error', 'Copy Failed', 'Could not copy automatically. Please select the decoded text manually.');
+                }
+            });
+
+            // Reset & Clear History Buttons
+            clearBtn.addEventListener('click', resetWorkspace);
+
+            clearHistoryBtn.addEventListener('click', () => {
+                scanHistory = [];
+                renderHistory();
+            });
+
+            closeStatusBtn.addEventListener('click', hideStatus);
+
+            copyDiagBtn.addEventListener('click', () => {
+                if (!lastDiagnosticsText) return;
+                if (copyTextToClipboard(lastDiagnosticsText)) {
+                    copyDiagBtn.textContent = 'Copied!';
+                    setTimeout(() => {
+                        copyDiagBtn.textContent = 'Copy Diagnostics';
+                    }, 1500);
+                }
+            });
+        })();
+    </script>
+</body>
+</html>
